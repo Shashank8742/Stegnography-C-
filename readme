@@ -1,0 +1,141 @@
+# LSB Image Steganography (C)
+
+A command-line tool written in C that hides a small secret file inside a 24-bit BMP image using **Least Significant Bit (LSB) steganography**, and extracts it again later. The hidden data is protected by a passkey check.
+
+Changing the lowest bit of each colour byte alters a pixel by at most 1 out of 255, so the stego image looks identical to the original.
+
+---
+
+## Project Structure
+
+```
+STEGANO_26012A/
+├── main.c          # Entry point: parses -e / -d and dispatches
+├── encode.c / .h   # Encoding logic (hide data in image)
+├── decode.c / .h   # Decoding logic (extract data from image)
+├── common.h        # MAGIC_STRING (the passkey), shared constant
+├── types.h         # Status and OperationType enums, uint typedef
+├── beautiful.bmp   # Sample source (cover) image
+├── secret.txt      # Sample secret file ("GO DUDE")
+├── stego.bmp       # Sample output image with secret embedded
+└── stego.txt       # Sample decoded output
+```
+
+---
+
+## Build
+
+```bash
+gcc main.c encode.c decode.c -o a.out
+```
+
+---
+
+## Usage
+
+### Encode
+
+```bash
+./a.out -e <source.bmp> <secret_file> [output_stego.bmp]
+```
+
+| Argument | Description |
+|---|---|
+| `source.bmp` | Cover image (must end in `.bmp`) |
+| `secret_file` | File to hide (must have an extension) |
+| `output_stego.bmp` | Optional. Defaults to `stego.bmp` |
+
+Example:
+
+```bash
+./a.out -e beautiful.bmp secret.txt stego.bmp
+```
+
+### Decode
+
+```bash
+./a.out -d <stego.bmp> [output_name]
+```
+
+| Argument | Description |
+|---|---|
+| `stego.bmp` | Image containing hidden data |
+| `output_name` | Optional output name **without extension**. The original extension is restored automatically. If omitted, the image name (minus `.bmp`) is used |
+
+Example:
+
+```bash
+./a.out -d stego.bmp stego
+# Enter the passkey: #*
+# -> creates stego.txt
+```
+
+### Passkey
+
+Decoding prompts for a passkey. It is the magic string defined in `common.h`:
+
+```
+#*
+```
+
+Change `MAGIC_STRING` in `common.h` and rebuild to use your own passkey. Note the decoder reads the passkey into a 20-byte buffer.
+
+---
+
+## How It Works
+
+The first 54 bytes of the BMP (the header) are copied unchanged. After that, every bit of hidden data is stored in the LSB of one image byte, MSB first:
+
+| Order | Data | Image bytes used |
+|---|---|---|
+| 1 | Magic string / passkey (`#*`) | 8 per character (16 total) |
+| 2 | Secret file extension length | 32 |
+| 3 | Secret file extension (e.g. `.txt`) | 8 per character |
+| 4 | Secret file size | 32 |
+| 5 | Secret file data | 8 per byte |
+| 6 | Remaining image data | copied as-is |
+
+**Capacity check:** before encoding, the tool verifies that the image (`width × height × 3` bytes) is larger than the total bits required.
+
+**Decoding** reverses the process: skip the header, verify the passkey, read the extension length and extension, read the file size, then rebuild the file byte by byte.
+
+---
+
+## Limitations
+
+- Image must be an uncompressed **24-bit BMP** with a standard 54-byte header.
+- Secret file must be **100 bytes or smaller** (`secret_data[100]` in `encode.h`).
+- File extension, including the dot, must be **at most 4 characters** (`extn_secret_file[5]`).
+- Decoded output filename (name plus extension) must fit in **30 characters** (`secret_fname[30]`).
+- No argument-count checks, so missing arguments may crash the program.
+- Not encrypted. Anyone who knows the format (or the passkey) can extract the data.
+
+### Possible improvements
+
+- Raise the 100-byte limit by allocating the secret buffer dynamically.
+- Add `argc` validation and a `--help` message.
+- Open files in binary mode (`"rb"` / `"wb"`) for portability to Windows.
+- Encrypt the payload before embedding.
+
+---
+
+## Sample Run
+
+```
+$ ./a.out -e beautiful.bmp secret.txt stego.bmp
+Read and validate encode arguments successful
+INFO: Opened all required files successfully
+INFO: Image has enough capacity
+...
+Encoding successful
+
+$ ./a.out -d stego.bmp stego
+Read and validate encode arguments successful
+INFO: Source image opened successfully
+Enter the passkey: #*
+Passkey matched successfully
+...
+Decoding successful
+```
+
+`secret.txt` and the decoded `stego.txt` both contain `GO DUDE`.
